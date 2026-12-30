@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fbf7f1">
+<title>باقة</title>
+<meta name="description" content="">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23fbf7f1'/%3E%3Ccircle cx='16' cy='13' r='4' fill='%23c9586e'/%3E%3Cpath d='M16 17v9' stroke='%235f7d52' stroke-width='1.6'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --paper:#fbf7f1;
+    --ink:#6b5f52;
+    --ink-soft:#a2958a;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    background:
+      radial-gradient(120% 70% at 82% -10%, #fffdf8 0%, rgba(255,253,248,0) 62%),
+      radial-gradient(90% 55% at 12% 108%, #f6efe4 0%, rgba(246,239,228,0) 70%),
+      var(--paper);
+    color:var(--ink);
+    font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Segoe UI",serif;
+    min-height:100vh;
+    min-height:100dvh;
+    overflow:hidden;
+  }
+  .stage{
+    position:relative;
+    display:flex;
+    flex-direction:column;
+    min-height:100vh;
+    min-height:100dvh;
+    width:100%;
+    max-width:560px;
+    margin:0 auto;
+  }
+  .art{
+    position:relative;
+    flex:1 1 auto;
+    min-height:0;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+  }
+  canvas{
+    display:block;
+    width:100%;
+    height:100%;
+    touch-action:manipulation;
+  }
+  .foot{
+    flex:0 0 auto;
+    padding:14px 26px calc(18px + env(safe-area-inset-bottom));
+    text-align:center;
+  }
+  .dedication{
+    margin:0;
+    font-size:1.06rem;
+    line-height:1.85;
+    color:#5f5347;
+    letter-spacing:.01em;
+    font-family:"Noto Naskh Arabic","Traditional Arabic","Segoe UI","Geeza Pro",serif;
+    opacity:0;
+    transition:opacity 1.6s ease .4s;
+  }
+  .ready .dedication{opacity:1}
+  .dedication .dot{color:#c9586e}
+  .rule{
+    width:26px;height:1px;margin:0 auto 12px;
+    background:linear-gradient(to right, rgba(201,88,110,0), rgba(201,88,110,.55), rgba(201,88,110,0));
+    opacity:0;transition:opacity 1.6s ease .2s;
+  }
+  .ready .rule{opacity:1}
+  @media (min-height:760px){
+    .dedication{font-size:1.16rem}
+  }
+  @media (min-width:620px){
+    .stage{border-left:1px solid rgba(107,95,82,.06);border-right:1px solid rgba(107,95,82,.06)}
+  }
+  @media (prefers-reduced-motion: reduce){
+    .dedication,.rule{transition:none}
+  }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+
+  <div class="art"><canvas id="c" role="img" aria-label="باقة توليب مرسومة بالنقط"></canvas></div>
+
+  <div class="foot">
+    <div class="rule"></div>
+    <!-- ============================================================
+         DEDICATION — this is the only line to edit.
+         Replace the text between the <p> tags. Plain text only.
+         ============================================================ -->
+    <p class="dedication" id="dedication">انا اسف يرحومتي 🫂♥️</p>
+  </div>
+
+</div>
+
+<script>
+(function(){
+"use strict";
+
+var cvs   = document.getElementById("c");
+var ctx   = cvs.getContext("2d");
+var stage = document.getElementById("stage");
+var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296;};}
+var rand = mulberry32(20261231);
+
+/* warm ivory ground, muted tulip reds, dusty pink, a little green */
+var PAL = [
+  "#9d3b4b","#ad4757","#bd5b6a","#cb7180","#dc98a3","#ecc2c6","#d99ba8","#e6b6bf",
+  "#46603f","#55704c","#6a8560","#7f9a72",
+  "#b99a74","#c9ad88","#d6bd9b","#e2cfb0","#ab8b64",
+  "#c4808f","#d39aa6","#b8707f"
+];
+var ALPHA = [0.62, 0.82, 1];
+
+var dots = [];
+function dot(x,y,z,c,a,k){
+  dots.push({x:x,y:y,z:z,c:c,a:(a==null?2:a),k:(k==null?1:k),d:0,ph:rand()*6.283,sx:0,sy:0,sz:0});
+}
+
+/* local -> world: yaw about Y, tilt about X, then scale + translate */
+function place(px,py,pz,o){
+  var cy=Math.cos(o.yaw), sy=Math.sin(o.yaw);
+  var x = px*cy + pz*sy;
+  var z = -px*sy + pz*cy;
+  var ct=Math.cos(o.tilt), st=Math.sin(o.tilt);
+  var y2 = py*ct - z*st;
+  var z2 = py*st + z*ct;
+  return [o.x + x*o.s, o.y + y2*o.s, o.z + z2*o.s];
+}
+function lerp(a,b,t){return a+(b-a)*t;}
+function easeOutCubic(t){return 1-Math.pow(1-t,4.2);}
+
+/* ---------------- one tulip: a cup silhouette filled with dots ---------------- */
+function keyInterp(keys, t){
+  if(t <= keys[0][0]) return keys[0][1];
+  for(var i=0;i<keys.length-1;i++){
+    var a = keys[i], b = keys[i+1];
+    if(t <= b[0]){
+      var f = (t - a[0])/(b[0] - a[0]);
+      f = 0.5 - 0.5*Math.cos(Math.PI*f);
+      return a[1] + (b[1]-a[1])*f;
+    }
+  }
+  return keys[keys.length-1][1];
+}
+
+var TOPK = [[0,1.00],[0.26,0.93],[0.46,0.74],[0.60,0.87],[0.76,0.97],[0.90,0.84],[1.00,0.60]];
+var HWK  = [[0,0.14],[0.12,0.44],[0.34,0.76],[0.62,1.00],[0.84,0.94],[1.00,0.74]];
+
+function buildBloom(o){
+  var A = 0.150, H = 0.420;
+  var want = 640, made = 0, guard = 0;
+  while(made < want && guard < want*16){
+    guard++;
+    var y  = rand();
+    var xn = rand()*2 - 1;
+    var hw = keyInterp(HWK, y);
+    if(Math.abs(xn) > hw) continue;
+    if(y > keyInterp(TOPK, xn)) continue;
+    made++;
+
+    var seam = Math.abs(Math.abs(xn) - 0.46) < 0.055;
+    var edge = Math.abs(xn) > hw - 0.040;
+    var yy2  = y + (rand()-0.5)*0.07;
+    var c = yy2 < 0.24 ? o.pal[0] : (yy2 < 0.68 ? o.pal[1] : o.pal[2]);
+    if(seam) c = o.pal[0];
+    if(edge) c = y > 0.5 ? o.pal[2] : o.pal[1];
+
+    var pz = 0.050*(1 - xn*xn)*(0.35 + 0.65*y);
+    var p  = place(xn*A, y*H, pz, o);
+    dot(p[0], p[1], p[2], c, (seam || edge) ? 2 : (rand()<0.22 ? 1 : 2), 1.12);
+  }
+}
+
+var BLOOMS = [
+  {x: 0.00, y: 0.34, z: 0.07, s: 1.10, yaw:  0.02, tilt:-0.04, pal:[0,2,4]},
+  {x:-0.27, y: 0.14, z: 0.02, s: 1.00, yaw: -0.40, tilt:-0.09, pal:[1,3,5]},
+  {x: 0.26, y: 0.11, z: 0.09, s: 1.00, yaw:  0.40, tilt:-0.07, pal:[2,3,5]},
+  {x:-0.14, y: 0.54, z:-0.07, s: 1.02, yaw: -0.15, tilt:-0.11, pal:[3,4,5]},
+  {x: 0.17, y: 0.52, z:-0.04, s: 1.03, yaw:  0.18, tilt:-0.09, pal:[0,2,3]},
+  {x:-0.38, y:-0.02, z:-0.01, s: 0.94, yaw: -0.70, tilt:-0.05, pal:[1,2,4]},
+  {x: 0.37, y:-0.04, z: 0.04, s: 0.94, yaw:  0.70, tilt:-0.05, pal:[2,4,5]},
+  {x: 0.01, y:-0.02, z: 0.22, s: 0.96, yaw:  0.08, tilt: 0.03, pal:[1,3,4]}
+];
+
+/* ---------------- kraft paper, front shell ---------------- */
+function buildWrap(){
+  var N = 3000, ARC = 1.78;
+  for(var i=0;i<N;i++){
+    var t  = Math.pow(rand(), 0.70);
+    var a  = (rand()*2-1)*ARC;
+    var y0 = -0.92 + t*0.88;
+    var rx = 0.055 + 0.405*Math.pow(t,0.86);
+    var rz = 0.048 + 0.240*Math.pow(t,0.86);
+    var scallop = -0.058*Math.cos(a*2.6+0.30) + 0.016*Math.cos(a*5.5);
+    var y  = y0 + scallop*Math.pow(t,3.2);
+    var lit = Math.cos(a);
+    var c = lit > 0.42 ? 15 : (lit > -0.22 ? 14 : 13);
+    
+    dot(rx*Math.sin(a), y, rz*Math.cos(a), c, lit > -0.3 ? 2 : 1, 1.30);
+  }
+  /* the folded rim */
+  for(var k=0;k<620;k++){
+    var a2  = (rand()*2-1)*ARC;
+    var sc2 = 0.052*Math.cos(a2*2.6+0.30) + 0.018*Math.cos(a2*5.5);
+    dot(0.462*Math.sin(a2), -0.120 + sc2 + 0.010*(rand()-0.5), 0.290*Math.cos(a2),
+        Math.cos(a2) > 0.10 ? 15 : 13, 2, 1.15);
+  }
+}
+
+/* ---------------- stems, only where they show above the paper ---------------- */
+function buildStems(list){
+  for(var i=0;i<list.length;i++){
+    var b  = list[i];
+    var ax = 0.02, ay = -0.24, az = 0.02;
+    var cx = ax + (b.x-ax)*0.22;
+    var cy = ay + (b.y-ay)*0.55;
+    var cz = az + (b.z-az)*0.5 + 0.03;
+    var n  = 44;
+    for(var j=0;j<n;j++){
+      var t = j/(n-1), it = 1-t;
+      var x = it*it*ax + 2*it*t*cx + t*t*b.x;
+      var y = it*it*ay + 2*it*t*cy + t*t*b.y;
+      var z = it*it*az + 2*it*t*cz + t*t*b.z;
+      if(y < b.y - 0.120) continue;
+      if(Math.abs(x - b.x) > 0.10) continue;
+      dot(x + 0.008*(rand()-0.5), y, z + 0.008*(rand()-0.5), rand()<0.3?10:8, 2);
+      dot(x + 0.008*(rand()-0.5), y + 0.008, z + 0.008*(rand()-0.5), 8, rand()<0.5?1:2);
+    }
+  }
+}
+
+/* ---------------- leaves ---------------- */
+function buildLeaf(bx, by, bz, ang, len, wid, bend){
+  var nu = 26, nv = 5;
+  var ca = Math.cos(ang), sa = Math.sin(ang);
+  for(var i=0;i<nu;i++){
+    var u = (i+0.5)/nu;
+    var w = wid*Math.pow(Math.sin(Math.PI*Math.pow(u,0.70)), 0.75);
+    var along = len*u;
+    var curve = bend*Math.sin(u*Math.PI*0.85);
+    var ax = ca*along - sa*curve;
+    var ay = sa*along + ca*curve;
+    for(var j=0;j<nv;j++){
+      var v  = ((j+0.5)/nv)*2-1;
+      var px = ax - sa*w*v + (rand()-0.5)*(wid/nv)*0.7;
+      var py = ay + ca*w*v + (rand()-0.5)*(len/nu)*0.5;
+      var pz = bz + 0.040*Math.sin(u*3.2) + 0.018*(rand()-0.5);
+      dot(px, py, pz, u < 0.45 ? 9 : 10, rand()<0.45 ? 1 : 2);
+    }
+  }
+}
+
+/* ---------------- ribbon ---------------- */
+function buildRibbon(){
+  var KY = -0.470, KZ = 0.215, BR = 0.272, BZ = 0.176;
+
+  for(var row=0;row<3;row++){
+    var yy = KY + (row-1)*0.034;
+    for(var i=0;i<80;i++){
+      var a = -1.28 + 2.56*(i+0.5)/80 + (rand()-0.5)*0.02;
+      var lit = Math.cos(a);
+      dot(BR*Math.sin(a)*1.04, yy + (rand()-0.5)*0.007, BZ*Math.cos(a)*1.04,
+          lit > 0.35 ? 18 : (lit > -0.35 ? 17 : 19), rand()<0.30?1:2);
+    }
+  }
+
+  for(var s=-1;s<=1;s+=2){
+    var cx = s*0.086, cy = KY + 0.010, rot = s*0.42;
+    var ca = Math.cos(rot), sa = Math.sin(rot);
+    var A = 0.098, B = 0.062;
+    for(var j=0;j<230;j++){
+      var t  = rand()*6.283;
+      var r2 = Math.sqrt(rand());
+      var ex = A*r2*Math.cos(t), ey = B*r2*Math.sin(t);
+      var c  = r2 > 0.76 ? 19 : (r2 > 0.46 ? 17 : 18);
+      if(rand() < 0.12) c = 18;
+      dot(cx + ex*ca - ey*sa, cy + ex*sa + ey*ca,
+          KZ + 0.016 + 0.014*Math.sin(t) + 0.005*(rand()-0.5), c, r2 > 0.84 ? 1 : 2);
+    }
+  }
+
+  for(var k=0;k<80;k++){
+    var u = rand()*6.283, v = Math.acos(2*rand()-1), rr = 0.030*Math.pow(rand(),0.45);
+    dot(rr*Math.sin(v)*Math.cos(u), KY + rr*Math.cos(v), KZ + 0.030 + rr*Math.sin(v)*Math.sin(u),
+        rand()<0.5 ? 17 : 18, 2);
+  }
+
+  for(var m=-1;m<=1;m+=2){
+    for(var n=0;n<120;n++){
+      var w  = rand();
+      var tx = m*(0.030 + 0.115*w) + 0.022*Math.sin(w*3.4);
+      var ty = KY - 0.020 - 0.255*w;
+      var tw = 0.024*(1 - 0.35*w);
+      dot(tx + (rand()*2-1)*tw, ty, KZ - 0.030*w + (rand()-0.5)*0.010,
+          rand()<0.5 ? 17 : (rand()<0.5 ? 18 : 19), rand()<0.30?1:2);
+    }
+  }
+}
+
+/* ---------------- scene ---------------- */
+function buildScene(){
+  buildWrap();
+  var stems = [];
+  for(var i=0;i<BLOOMS.length;i++){
+    var b = BLOOMS[i];
+    stems.push({x:b.x, y:b.y - 0.06*b.s, z:b.z});
+  }
+  for(var j=0;j<BLOOMS.length;j++) buildBloom(BLOOMS[j]);
+  buildRibbon();
+}
+
+/* where every dot comes from, and when it lands */
+function prepare(){
+  var maxD = 0.0001;
+  for(var i=0;i<dots.length;i++){
+    var d  = dots[i];
+    var a  = rand()*6.283;
+    var e  = (rand()*2-1);
+    var ce = Math.sqrt(1-e*e);
+    var rr = 0.85 + rand()*0.85;
+    d.sx = Math.cos(a)*ce*rr*1.15;
+    d.sy = -0.05 + e*rr*0.95;
+    d.sz = Math.sin(a)*ce*rr*0.80;
+    var norm = (d.y + 1.20)/2.50;
+    d.d = 0.04 + 0.30*norm + 0.20*rand();
+    if(d.d > maxD) maxD = d.d;
+  }
+  for(var k=0;k<dots.length;k++) dots[k].d /= maxD;
+}
+
+var buckets = [];
+function makeBuckets(){
+  var map = {};
+  for(var i=0;i<dots.length;i++){
+    var d = dots[i];
+    var key = d.c*3 + d.a;
+    if(!map[key]){ map[key] = {c:d.c, a:d.a, list:[]}; buckets.push(map[key]); }
+    map[key].list.push(d);
+  }
+}
+
+var dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+var W = 1, H = 1, F = 4.6;
+
+function resize(){
+  var rect = cvs.parentNode.getBoundingClientRect();
+  W = Math.max(1, Math.round(rect.width));
+  H = Math.max(1, Math.round(rect.height));
+  cvs.width  = Math.round(W*dpr);
+  cvs.height = Math.round(H*dpr);
+  cvs.style.width  = W + "px";
+  cvs.style.height = H + "px";
+}
+
+var t0 = 0, ready = false, ASSEMBLE = 3.8;
+
+function frame(now){
+  if(!t0) t0 = now;
+  var t = (now - t0)/1000;
+  var p = reduce ? 1 : Math.min(1, t/ASSEMBLE);
+
+  var yaw   = reduce ? 0 : 0.050*Math.sin(t*0.19);
+  var pitch = reduce ? 0 : 0.018*Math.sin(t*0.15 + 1.1);
+  var cyw = Math.cos(yaw), syw = Math.sin(yaw);
+  var cpt = Math.cos(pitch), spt = Math.sin(pitch);
+
+  var S  = Math.min(H*0.395, W*0.600);
+  var ox = W*0.5, oy = H*0.510;
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  for(var b=0;b<buckets.length;b++){
+    var bk = buckets[b], list = bk.list;
+    ctx.globalAlpha = ALPHA[bk.a];
+    ctx.fillStyle = PAL[bk.c];
+    ctx.beginPath();
+    for(var i=0;i<list.length;i++){
+      var d = list[i];
+      var lp = p >= 1 ? 1 : (p - d.d)/(1 - d.d);
+      if(lp <= 0) continue;
+      if(lp > 1) lp = 1;
+      var e = easeOutCubic(lp);
+
+      var wx = lerp(d.sx, d.x, e);
+      var wy = lerp(d.sy, d.y, e);
+      var wz = lerp(d.sz, d.z, e);
+
+      if(p >= 1 && !reduce){
+        var br = 0.0032*Math.sin(t*0.80 + d.ph);
+        wx += br*0.5; wy += br; wz += br*0.4;
+      }
+
+      var x1 = wx*cyw + wz*syw;
+      var z1 = -wx*syw + wz*cyw;
+      var y1 = wy*cpt - z1*spt;
+      var z2 = wy*spt + z1*cpt;
+
+      var sc  = F/(F + z2);
+      var sxp = ox + x1*sc*S;
+      var syp = oy - y1*sc*S;
+      var r   = 0.0053*S*sc*d.k*(0.62 + 0.38*e);
+      if(r < 0.55) r = 0.55;
+      ctx.rect(sxp - r, syp - r, r*2, r*2);
+    }
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  if(!ready && (p >= 0.985 || reduce)){ ready = true; stage.classList.add("ready"); }
+  requestAnimationFrame(frame);
+}
+
+buildScene();
+prepare();
+makeBuckets();
+resize();
+window.addEventListener("resize", function(){ resize(); });
+window.addEventListener("orientationchange", function(){ setTimeout(resize, 260); });
+requestAnimationFrame(frame);
+
+})();
+</script>
+</body>
+</html>
